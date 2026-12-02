@@ -1537,3 +1537,19 @@ sb.from("bookings").select("id, status").eq("status", "HELD").limit(1).then(r =>
 <img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/29d60aa0-fbf2-4e6d-bb12-c99578014c98" />
 <img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/e6d07b8e-8eee-431b-b894-20f2c83a0661" />
 
+
+# prompt 15 so is this working? (images of g3 and g4 test were attched)
+# answer 15 
+**Yes—both G3 and G4 passed completely.**
+
+* **G3 (Confirm is Idempotent) — PASS:** Both confirmation attempts returned the exact same booking ID (`514870e1-...`) with `status: 'CONFIRMED'`, and `Exact same booking returned? true` printed with zero errors.
+
+
+* **G4 (Owners Only) — PASS:** Both unauthorized attempts from Account 2 were blocked at the database level with `Forbidden: hold/booking not found or does not belong to you`.
+
+
+
+(Don't worry about the red `400 (Bad Request)` lines in the first screenshot—that is the browser showing that your Supabase backend actively rejected the unauthorized attack.)
+
+You have now verified **G1 (concurrency/row lock)**, **G2 (expiry)**, **G3 (idempotency)**, **G4 (owners only)**, and **G5 (exact reconciliation)**. The only remaining items before submitting are keeping your GitHub repository **private until the deadline** and adding your **`PROMPTS.md`** file.
+
