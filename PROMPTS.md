@@ -303,5 +303,175 @@ Open `index.html` in your browser (using VS Code's **Live Server** extension wor
 Let me know once you see that message (or if you hit any error), and we'll add the **PostgreSQL functions** for holding, confirming, and cancelling seats!
 
 
+#prompt 5: Hi.. could you explain me each condition in detail
+# Answer 5 
+Here is a detailed breakdown of every functional requirement and technical guarantee in the challenge, including **what it means** and **how to build it properly**.
+
+---
+
+## Part 1: Functional Requirements ("What the app must do")
+
+1. **Accounts (Sign up & Log in)**
 
 
+* **What it means:** Users must be able to register a new account and sign in. Every hold, booking, or event creation needs to be tied to a real authenticated user ID.
+
+
+* **How to do it:** Use Supabase Auth (email + password) or JWT-based authentication on a custom backend.
+
+
+2. **Create an event**
+
+
+* **What it means:** An organiser can create an event by giving it a name and a fixed **capacity** (total number of seats).
+
+
+* **How to do it:** Store this in an `events` table with columns like `id`, `name`, `capacity`, `remaining_seats` (optional, or calculated), and `created_by`.
+
+
+3. **Browse**
+
+
+* **What it means:** Any signed-in user can view a list of all events and see their **live availability**.
+
+
+* **How to do it:** When loading the events list, calculate or fetch the *current* available seats—making sure expired holds are not counted as taken.
+
+
+4. **Hold**
+
+
+* **What it means:** A user can temporarily reserve `1` to `N` seats for a short time, with a visible **TTL (Time-To-Live)** countdown, such as 2 minutes.
+
+
+* **How to do it:** Insert a row into a `holds` (or `bookings`) table with `status = 'HELD'`, `seats = N`, and `expires_at = NOW() + INTERVAL '2 minutes'`. Show a live countdown timer on the frontend using `expires_at`.
+
+
+5. **Confirm**
+
+
+* **What it means:** The user converts their active hold into a permanent booking. The confirmation must be **idempotent**: the client sends a unique `idempotency_key`, and if the same request is sent again, it returns the exact same booking rather than creating a duplicate.
+
+
+* **How to do it:** Generate a random UUID on the frontend when the user clicks "Confirm" (or tie it to the hold) and send it in the request header/body. (More detail in G3 below.)
+
+
+6. **Cancel / Expire**
+
+
+* **What it means:** If a user cancels their hold or confirmed booking, or if a hold's TTL runs out without being confirmed, those seats must immediately go back into the available inventory.
+
+
+* **How to do it:** Mark the record as `CANCELLED` or `EXPIRED` (a soft-delete/status-change pattern works great here) and add the seats back to the event's available count inside a database transaction.
+
+
+7. **My bookings**
+
+
+* **What it means:** A dedicated page showing only the currently signed-in user's own holds and confirmed bookings.
+
+
+* **How to do it:** Query the bookings/holds table filtered by `user_id = current_user.id`, with buttons to **Confirm** (for active holds) or **Cancel**.
+
+
+
+---
+
+## Part 2: The 5 Guarantees ("This is the challenge")
+
+These 5 rules are what the evaluators will stress-test using automated scripts.
+
+### G1 – No oversell, ever
+
+
+
+* **The Rule:** At every single instant, `active_holds + confirmed_bookings <= capacity`. If two people try to grab the last seat at the exact same millisecond, only one can succeed. The evaluators will fire many concurrent requests at one event—even **one seat over capacity is a fail**.
+
+
+* **Why normal code fails:** If you write `if (event.remaining >= requested)` in JavaScript/Python and then run an `UPDATE`, two simultaneous requests will *both* read `remaining = 1`, *both* pass the `if` check, and *both* book the seat (resulting in `-1` remaining).
+* **How to pass it:** The challenge explicitly requires a **database-level guarantee**, not an `if` check in application code. You can use any of these in PostgreSQL:
+
+
+* **Row lock:** Start a transaction, run `SELECT * FROM events WHERE id = $1 FOR UPDATE;` (which forces other concurrent requests for that event to wait in line), check the math, insert the hold, and commit.
+* **Atomic conditional update:** Run `UPDATE events SET remaining = remaining - $n WHERE id = $1 AND remaining >= $n RETURNING remaining;`. If 0 rows are returned, reject the request as "Sold Out".
+
+
+
+
+
+### G2 – Holds release themselves
+
+
+
+* **The Rule:** Once an unconfirmed hold passes its TTL (expiry time), it must stop counting against capacity, and those seats must become bookable again.
+
+
+* **How to pass it:** The challenge accepts two valid approaches:
+
+
+1. **Lazy expiry-on-read/write (Recommended & simplest):** Every time someone browses events, tries to place a hold, or tries to confirm a hold, your SQL query/function first expires any holds where `status = 'HELD' AND expires_at < NOW()` and returns their seats to the event. This guarantees seats are released at the *exact* millisecond they expire, with zero delay.
+2. **Background sweeper:** A scheduled job (e.g., `pg_cron` or a Node/Python interval) that runs every few seconds to clean up expired holds. *(Pairing lazy expiry with a sweeper is the safest combination.)*
+
+
+
+### G3 – Confirm is idempotent
+
+
+
+* **The Rule:** Retrying the exact same confirm request with the same `idempotency_key` must produce **exactly one booking** and return the stored result.
+
+
+* **Why it matters:** On slow networks, a user might double-click "Confirm" or the client might automatically retry a timed-out request. You must not fail with an error or deduct seats a second time.
+* **How to pass it:**
+* Store an `idempotency_key` column (with a `UNIQUE` constraint) on your bookings/confirmations table.
+* When a confirm request arrives: first check if a booking with that `idempotency_key` already exists. If it does, immediately return that existing booking with a `200 OK` status. If it doesn't, convert the hold to `CONFIRMED` and save the `idempotency_key` in the same transaction.
+
+
+
+### G4 – Owners only
+
+
+
+* **The Rule:** A user can only confirm or cancel their *own* hold or booking. If User A tries to confirm or cancel User B's `hold_id` or `booking_id`, the **server must refuse it**—simply hiding the button in the UI does not count.
+
+
+* **How to pass it:**
+* Always extract the `user_id` from the verified auth session/JWT on the server (never trust a `user_id` sent in the request body).
+* In your SQL query or RPC function, include `WHERE id = $booking_id AND user_id = $authenticated_user_id`. If no matching row is found, return a `403 Forbidden` or `404 Not Found` error. (In Supabase, Row Level Security policies enforce this automatically.)
+
+
+
+### G5 – The books reconcile
+
+
+
+* **The Rule:** At all times, `available = capacity - active_holds - confirmed_bookings` must be **exact**, with no seat ever lost or double-counted.
+
+
+* **Why bugs happen here:** If you manually increment/decrement a `remaining_seats` column on the `events` table, a bug in your cancel logic (e.g., cancelling an already-cancelled booking and adding seats back twice) will make `available` greater than `capacity`.
+* **How to pass it:**
+* Guard every state transition strictly: you can only cancel a booking if its current status is `HELD` or `CONFIRMED` (never `CANCELLED` or `EXPIRED`).
+* Better yet, treat the `holds`/`bookings` table as the single source of truth inside your row-locked transaction: lock the event row (`SELECT ... FOR UPDATE`), compute `SUM(seats)` of all currently active holds (`status = 'HELD' AND expires_at > NOW()`) plus all confirmed bookings (`status = 'CONFIRMED'`), and check that `sum + requested <= capacity`. That way, the math can **never** drift out of sync.
+
+
+
+---
+
+## Part 3: Deliverables
+
+
+
+* **Deployed, working app:** A public URL evaluators can open and test.
+
+
+* **GitHub repository:** Keep it private until the deadline, then switch it to public and submit the link.
+
+
+* **`PROMPTS.md`:** A markdown file written as you build, documenting where AI gave you wrong or unsafe code (for example, if an AI wrote a non-atomic `if` check instead of a row lock) and how you fixed it.
+
+
+* **Submission form:** Filled out on the challenge website.
+
+
+
+Would you like me to draft the exact PostgreSQL schema and locking functions (RPCs) so you can see how G1–G5 work together in code?
