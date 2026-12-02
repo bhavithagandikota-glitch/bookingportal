@@ -1,5 +1,5 @@
-Prompt 1:  I have this challenge to create booking portal using some conditions attached in screenshots. I know some components like website will be using html and this need to store the data.
-Answer 1: This challenge is really a **backend and database engineering test** disguised as a booking website. While you do need an HTML frontend so users can interact with it, the reviewers will mainly test what happens under the hood when many people try to grab the last few seats at the exact same millisecond.
+# Prompt 1:  I have this challenge to create booking portal using some conditions attached in screenshots. I know some components like website will be using html and this need to store the data.
+# Answer 1: This challenge is really a **backend and database engineering test** disguised as a booking website. While you do need an HTML frontend so users can interact with it, the reviewers will mainly test what happens under the hood when many people try to grab the last few seats at the exact same millisecond.
 
 ## 1. How the System Fits Together
 
@@ -56,8 +56,8 @@ Do you want to build the backend with **Node.js (Express)** or **Python (FastAPI
 
 
 
-prompt 2: lets setup github first because i need to save prompts.md for each step in github. can i do ntirely on github website?
-answer2 : Yes, you can do the entire project—creating files, editing code, committing changes, and even deploying—directly on the **GitHub website** without installing Git on your computer. Because your project is just HTML, CSS, JavaScript, and SQL files, the web interface is more than enough.
+# prompt 2: lets setup github first because i need to save prompts.md for each step in github. can i do ntirely on github website?
+# answer2 : Yes, you can do the entire project—creating files, editing code, committing changes, and even deploying—directly on the **GitHub website** without installing Git on your computer. Because your project is just HTML, CSS, JavaScript, and SQL files, the web interface is more than enough.
 
 ### Step 1: Create Your Private Repository
 
@@ -98,9 +98,9 @@ answer2 : Yes, you can do the entire project—creating files, editing code, com
 Once your private repo and `PROMPTS.md` are created, let me know and we will set up your free **Supabase** project next.
 
 
-Prompt 3: which database is perfect for minimal coding? supabase or neon
+# Prompt 3: which database is perfect for minimal coding? supabase or neon
 
-answer3: For **minimal coding**, **Supabase** is the clear winner.
+# answer 3: For **minimal coding**, **Supabase** is the clear winner.
 
 Both Supabase and Neon give you a real PostgreSQL database, which satisfies the challenge requirements. The difference is that **Neon is just a database**, while **Supabase is a database plus a ready-made backend**.
 
@@ -152,8 +152,8 @@ Would you like to go with the **minimal-code Supabase setup** (HTML/JS + Postgre
 
 
 
-Prompt4 : i am not that famiiar with backend coding. I am familiar with html,css and littel bit javascript. so we shall proceed with supabase. help me setup.
-Answer4: Let’s get your Supabase project set up and connected to a basic HTML file in 5 steps.
+# Prompt4 : i am not that famiiar with backend coding. I am familiar with html,css and littel bit javascript. so we shall proceed with supabase. help me setup.
+# Answer4: Let’s get your Supabase project set up and connected to a basic HTML file in 5 steps.
 
 ## Step 1: Create Your Supabase Project
 
