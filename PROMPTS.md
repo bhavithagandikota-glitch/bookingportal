@@ -1292,3 +1292,75 @@ Commit the change to GitHub, wait ~30 seconds, hard-refresh (`Ctrl + Shift + R`)
 
 *(Side note: Save this bug for your **`PROMPTS.md`** deliverable! Documenting that the AI named a function `createEvent()` which collided with `document.createEvent()`—and how you caught and renamed it—is the exact kind of real-world catch the evaluators are looking for.)*
 
+
+
+
+# prompt 11 permission denied for table popup in red. I dont understand what to do.
+# Answer
+No problem at all—let's break it down simply.
+
+### Why you got the error
+
+Your app is trying to read/create events and RPC functions in Supabase, and Postgres blocked it because the `authenticated` role didn't have explicit permissions granted yet—and when I gave you the fix script, it failed halfway because `get_event_ledger` hadn't been created in your database yet.
+
+### What to do right now (2 quick steps)
+
+1. **Go back to the Supabase SQL Editor tab** (you already have it open in your screenshot).
+2. **Delete whatever is in that query box**, paste the **Option 1** SQL code below, and click **Run** (or press `Ctrl + Enter`):
+
+```sql
+GRANT USAGE ON SCHEMA public TO authenticated;
+
+GRANT SELECT, INSERT ON TABLE public.events TO authenticated;
+GRANT SELECT ON TABLE public.bookings TO authenticated;
+
+ALTER TABLE public.events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.bookings ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Authenticated users can view events" ON public.events;
+CREATE POLICY "Authenticated users can view events"
+  ON public.events FOR SELECT TO authenticated USING (true);
+
+DROP POLICY IF EXISTS "Authenticated users can create events" ON public.events;
+CREATE POLICY "Authenticated users can create events"
+  ON public.events FOR INSERT TO authenticated WITH CHECK (auth.uid() = created_by);
+
+DROP POLICY IF EXISTS "Users can view own bookings" ON public.bookings;
+CREATE POLICY "Users can view own bookings"
+  ON public.bookings FOR SELECT TO authenticated USING (auth.uid() = user_id);
+
+DO $$
+BEGIN
+  IF to_regprocedure('public.get_events_with_availability()') IS NOT NULL THEN
+    ALTER FUNCTION public.get_events_with_availability() SET search_path = public;
+    GRANT EXECUTE ON FUNCTION public.get_events_with_availability() TO authenticated;
+  END IF;
+
+  IF to_regprocedure('public.get_event_ledger(uuid)') IS NOT NULL THEN
+    ALTER FUNCTION public.get_event_ledger(UUID) SET search_path = public, auth;
+    GRANT EXECUTE ON FUNCTION public.get_event_ledger(UUID) TO authenticated;
+  END IF;
+
+  IF to_regprocedure('public.create_hold(uuid,integer,integer)') IS NOT NULL THEN
+    ALTER FUNCTION public.create_hold(UUID, INTEGER, INTEGER) SET search_path = public;
+    GRANT EXECUTE ON FUNCTION public.create_hold(UUID, INTEGER, INTEGER) TO authenticated;
+  END IF;
+
+  IF to_regprocedure('public.confirm_hold(uuid,text)') IS NOT NULL THEN
+    ALTER FUNCTION public.confirm_hold(UUID, TEXT) SET search_path = public;
+    GRANT EXECUTE ON FUNCTION public.confirm_hold(UUID, TEXT) TO authenticated;
+  END IF;
+
+  IF to_regprocedure('public.cancel_booking(uuid)') IS NOT NULL THEN
+    ALTER FUNCTION public.cancel_booking(UUID) SET search_path = public;
+    GRANT EXECUTE ON FUNCTION public.cancel_booking(UUID) TO authenticated;
+  END IF;
+END $$;
+
+```
+
+3. **Switch back to your Seat Booking System tab**, refresh the page, and try creating the **coldplay** event again.
+
+If you see any new message in the SQL Editor or on your app page, just share a screenshot or copy the error text here and we'll take it one step at a time.
+
+
