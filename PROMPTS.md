@@ -1418,3 +1418,118 @@ At the very bottom of your `<script>` (right next to `setInterval(updateTimers, 
 ```
 
 Commit those two changes to GitHub, wait ~30 seconds, and hard-refresh both windows (`Ctrl + Shift + R`). Now, when Account 1 holds seats, Account 2's screen will automatically drop to `8 / 20 AVAILABLE` within 3 seconds—and if Account 2 clicks faster than that, it will immediately refresh to `8 / 20` right after the error toast.
+
+
+# prompt 13 hey dont mind. please once again those rules and guarantees once again
+# Answer 13 
+### The 7 App Rules (Features)
+
+1. **Accounts:** Users can sign up and log in.
+2. **Create an event:** An organiser can create an event with a name and a fixed seat capacity.
+3. **Browse:** Any signed-in user can view the list of events and their live seat availability.
+4. **Hold:** A user can place a temporary hold on 1 to N seats with a visible countdown timer / TTL (e.g., 2 minutes).
+5. **Confirm:** A user can convert their hold into a permanent booking. It must be **idempotent**—sending the same `idempotency_key` again returns the same booking and never creates a duplicate.
+6. **Cancel / Expire:** Cancelling a hold or booking, or letting a hold's timer run out, immediately returns those seats to available inventory.
+7. **My bookings:** A page showing only the currently signed-in user's own holds and bookings.
+
+
+
+---
+
+### The 5 Guarantees (What They Stress-Test)
+
+* **G1 – No oversell, ever:** At every moment, `active_holds + confirmed_bookings <= capacity`. If two people try to grab the last seat at the exact same instant, only one can succeed. This **must** be enforced at the database level (like a row lock or conditional `UPDATE`), not a regular `if` check in app code.
+* **G2 – Holds release themselves:** Once an unconfirmed hold's TTL timer runs out, it stops counting against capacity and those seats become bookable again (via lazy expiry-on-read or a background sweeper).
+* **G3 – Confirm is idempotent:** Retrying the same confirm request with the same `idempotency_key` produces exactly one booking and returns that stored result.
+* **G4 – Owners only:** A user can only confirm or cancel their *own* hold or booking. Trying to confirm/cancel someone else's ID must be rejected on the server/database side, not just hidden in the UI.
+* **G5 – The books reconcile:** `available = capacity - active_holds - confirmed_bookings` must always be exact, with zero seats lost or double-counted.
+
+
+
+---
+
+### Deliverables to Submit
+
+* **Public link** to your deployed, working web app.
+* **GitHub repository** (keep it private until the deadline, then make it public).
+* **`PROMPTS.md`** logging where AI got things wrong while building and how you fixed it.
+* **Submission form** filled out on the challenge site. 
+
+
+# prompt 14 G3 – Confirm is idempotent: Retrying the same confirm request with the same idempotency_key produces exactly one booking and returns that stored result.
+G4 – Owners only: A user can only confirm or cancel their own hold or booking. Trying to confirm/cancel someone else's ID must be rejected on the server/database side, not just hidden in the UI.
+ho to test these?
+# Answer 14 
+You can test both **G3** and **G4** directly from your browser's **DevTools Console (`F12` → Console)** on your live site, without changing any code.
+
+---
+
+### How to Test G3 (Confirm is Idempotent)
+
+1. Log into **Account 1** and click **Hold Seats** on any event (e.g., 1 seat).
+2. Press **`F12`**, open the **Console** tab, and paste this snippet:
+
+```javascript
+(async () => {
+  // 1. Grab your latest HELD booking
+  const { data: holds } = await sb.from("bookings").select("*").eq("status", "HELD").limit(1);
+  if (!holds.length) return console.error("Place a hold first!");
+  const holdId = holds[0].id;
+  const sameKey = crypto.randomUUID();
+
+  // 2. Call confirm_hold TWICE with the exact same idempotency key
+  const first = await sb.rpc("confirm_hold", { p_hold_id: holdId, p_idempotency_key: sameKey });
+  const second = await sb.rpc("confirm_hold", { p_hold_id: holdId, p_idempotency_key: sameKey });
+
+  console.log("1st attempt:", first.error || first.data);
+  console.log("2nd attempt:", second.error || second.data);
+  console.log("Exact same booking returned?", first.data?.id === second.data?.id && !second.error);
+})();
+
+```
+
+**What a PASS looks like:**
+
+* Both `1st attempt` and `2nd attempt` succeed (no error).
+* `Exact same booking returned? true` prints at the bottom.
+* Your available seat count only dropped once, not twice.
+
+---
+
+### How to Test G4 (Owners Only)
+
+1. In **Account 1**, place a new **Hold** on any event.
+2. In Account 1's **Console (`F12`)**, run this to print that hold's ID and copy it:
+```javascript
+sb.from("bookings").select("id, status").eq("status", "HELD").limit(1).then(r => console.log("COPY THIS ID:", r.data[0]?.id));
+
+```
+
+
+3. Switch to **Account 2** (in your second/Guest window), press **`F12` → Console**, paste Account 1's ID into `VICTIM_HOLD_ID`, and run:
+
+```javascript
+(async () => {
+  const VICTIM_HOLD_ID = "PASTE_ACCOUNT_1_HOLD_ID_HERE";
+
+  // Try to confirm Account 1's hold as Account 2
+  const stealConfirm = await sb.rpc("confirm_hold", {
+    p_hold_id: VICTIM_HOLD_ID,
+    p_idempotency_key: crypto.randomUUID()
+  });
+
+  // Try to cancel Account 1's hold as Account 2
+  const stealCancel = await sb.rpc("cancel_booking", {
+    p_booking_id: VICTIM_HOLD_ID
+  });
+
+  console.log("Confirm attack result:", stealConfirm.error?.message || "FAILED - IT WORKED!");
+  console.log("Cancel attack result:", stealCancel.error?.message || "FAILED - IT WORKED!");
+})();
+
+```
+
+**What a PASS looks like:**
+
+* Both lines print **`Forbidden: hold/booking not found or does not belong to you`**.
+* Back in Account 1's window, the hold is still untouched and active.
