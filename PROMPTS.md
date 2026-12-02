@@ -1,0 +1,104 @@
+Prompt 1:  I have this challenge to create booking portal using some conditions attached in screenshots. I know some components like website will be using html and this need to store the data.
+Answer 1: This challenge is really a **backend and database engineering test** disguised as a booking website. While you do need an HTML frontend so users can interact with it, the reviewers will mainly test what happens under the hood when many people try to grab the last few seats at the exact same millisecond.
+
+## 1. How the System Fits Together
+
+To meet the requirements, your portal needs three connected layers:
+
+* **Frontend (HTML, CSS, JavaScript):** The pages users click through—sign up/log in, browse events with live seat counts, place a timed hold, confirm/cancel, and view "My Bookings".
+
+
+* **Backend (API Server):** Receives requests from the frontend, verifies who is logged in, enforces ownership rules, and talks to the database.
+
+
+* **Database (PostgreSQL):** Stores users, events, holds, and bookings permanently (not in server memory) and acts as the referee that prevents double-booking.
+
+
+
+## 2. Recommended Free Tech Stack
+
+Because you have 7 days and need to understand every line of code you submit, keep the stack simple and standard:
+
+* **Frontend:** Plain **HTML + CSS + Vanilla JavaScript** (served directly by your backend—no complex frontend framework needed).
+* **Backend:** **Node.js + Express** (lets you use JavaScript everywhere) *or* **Python + FastAPI**.
+* **Database:** **PostgreSQL** hosted for free on **Neon** or **Supabase**. Using raw SQL queries (instead of a heavy ORM) makes it much easier to see and explain the database locks.
+* **Hosting:** **Render** (free tier connects directly to your GitHub repo and gives you a public URL).
+
+## 3. How to Satisfy the 5 Core Guarantees (G1–G5)
+
+AI coding tools often get these subtly wrong—catching and fixing those mistakes is exactly what you should document in `PROMPTS.md`.
+
+* **G1 — No oversell, ever:** Do not check seat availability with an `if` statement in JavaScript/Python; two simultaneous requests will both read "1 seat left" and both succeed. Instead, wrap the hold creation in a **PostgreSQL transaction** that locks the event row (`SELECT ... FOR UPDATE`), or use a conditional atomic update (`UPDATE events SET ... WHERE available >= $n`), backed by a database `CHECK (available >= 0)` constraint.
+* **G2 — Holds release themselves:** Give every hold an `expires_at` timestamp (e.g., `NOW() + INTERVAL '2 minutes'`). Before checking availability or creating a new hold, run a query inside the same transaction to mark any unconfirmed holds with `expires_at < NOW()` as `EXPIRED` and return their seats to inventory (lazy expiry). You can also add a background timer (`setInterval`) to sweep expired holds every few seconds.
+* **G3 — Confirm is idempotent:** Have the frontend generate a unique `idempotency_key` (like a UUID) when a user clicks Confirm, and store it in a `UNIQUE` column in the database. If the same key is sent twice (e.g., double-click or network retry), detect the existing record and return that exact same booking instead of creating a second one.
+* **G4 — Owners only:** Identify the user from a server-side session cookie or signed JWT token—never trust a `user_id` sent in the request body. On every confirm or cancel endpoint, verify `hold.user_id === loggedInUser.id` on the server and return `403 Forbidden` if it does not match.
+* **G5 — The books reconcile:** Ensure `available = capacity - active_holds - confirmed_bookings` is always mathematically exact. The cleanest way is either calculating availability dynamically from active holds + confirmed bookings while holding a row lock on the `events` table, or updating a cached `available_seats` column strictly inside the same atomic DB transaction whenever a hold is created, expired, or cancelled.
+
+
+
+## 4. Suggested 7-Day Plan
+
+Commit to your private GitHub repository at the end of each milestone, since the reviewers check your commit history.
+
+| Day | Focus | Deliverable / Check |
+| --- | --- | --- |
+| **Day 1** | Setup & Schema | Create private GitHub repo, set up PostgreSQL (Neon/Supabase), and design tables: `users`, `events`, `holds`, `bookings`. |
+| **Day 2** | Auth & Events | Build Sign Up / Log In (hashed passwords + JWT/cookies), Create Event, and Browse Events endpoints. |
+| **Day 3** | Hold & Expiry (G1, G2) | Implement transactional seat holding with row locking and lazy expiry-on-read/write. |
+| **Day 4** | Confirm & Cancel (G3, G4, G5) | Add idempotent confirmation, server-side ownership checks, and seat return on cancel. |
+| **Day 5** | Frontend UI | Build clean HTML/JS pages for login, event list with live availability, hold countdown timer, and "My Bookings." |
+| **Day 6** | Stress Testing | Write a small script that fires 50 concurrent hold requests at a 10-seat event and verify `active_holds + confirmed_bookings <= 10` and exact reconciliation. |
+| **Day 7** | Deploy & Polish | Deploy to Render, finalize `PROMPTS.md` with AI mistakes you caught, test the live URL, and prepare to flip the repo public at the deadline.
+
+ 
+
+Do you want to build the backend with **Node.js (Express)** or **Python (FastAPI)** so we can design your PostgreSQL database tables first?
+
+
+
+prompt 2: lets setup github first because i need to save prompts.md for each step in github. can i do ntirely on github website?
+answer2 : Yes, you can do the entire project—creating files, editing code, committing changes, and even deploying—directly on the **GitHub website** without installing Git on your computer. Because your project is just HTML, CSS, JavaScript, and SQL files, the web interface is more than enough.
+
+### Step 1: Create Your Private Repository
+
+1. Log in to [github.com](https://github.com) and click the **`+`** icon in the top-right corner, then select **New repository**.
+2. Give it a clean name (e.g., `event-booking-portal`).
+3. Under visibility, select **Private**—the challenge requires keeping it private until the deadline, then switching it to public.
+
+
+4. Check the box for **Add a README file** (this initializes the repo so you can start adding files immediately).
+5. Click **Create repository**.
+
+### Step 2: Create `PROMPTS.md`
+
+1. Inside your new repository, click **Add file** → **Create new file**.
+2. In the filename box at the top, type `PROMPTS.md` (exact spelling and capitalization).
+3. Paste this starter template into the editor:
+
+```markdown
+# AI Prompts & Corrections Log
+
+## Entry 1: Architecture & Tech Stack
+- **Goal:** Choose a stack that satisfies G1–G5 without needing heavy backend boilerplate.
+- **Decision:** Chose HTML/CSS/Vanilla JS + Supabase (PostgreSQL) so database locks, RLS, and idempotency are enforced directly in Postgres.
+- **AI Mistakes Caught / Adjustments:** *(Log any bugs, wrong SQL, or edge cases you catch as you build)*
+
+```
+
+4. Click the green **Commit changes...** button in the top-right.
+5. Write a clear commit message like `Initial setup: add PROMPTS.md` and click **Commit changes**.
+
+### Two Quick Tips for Working on the GitHub Website
+
+* **Commit every milestone:** Reviewers read your commit history, so make a separate commit each time you finish a feature (e.g., `Add database schema`, `Add hold RPC function`, `Build login UI`) rather than pasting everything at once.
+
+
+* **Built-in Web Editor:** Whenever you are on your repository page, press the **`.`** (period) key on your keyboard. GitHub will open a full VS Code editor right in your browser (`github.dev`), making it much easier to edit multiple HTML/CSS/JS files and commit them with one click.
+
+Once your private repo and `PROMPTS.md` are created, let me know and we will set up your free **Supabase** project next.
+
+
+
+
+
+
