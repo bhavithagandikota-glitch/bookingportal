@@ -1,4 +1,4 @@
-# Prompt 1:  I have this challenge to create booking portal using some conditions attached in screenshots. I know some components like website will be using html and this need to store the data.
+<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/9576c6d1-4d1f-4481-8ef7-6cd99c061abb" /># Prompt 1:  I have this challenge to create booking portal using some conditions attached in screenshots. I know some components like website will be using html and this need to store the data.
 # Answer 1: 
 This challenge is really a **backend and database engineering test** disguised as a booking website. While you do need an HTML frontend so users can interact with it, the reviewers will mainly test what happens under the hood when many people try to grab the last few seats at the exact same millisecond.
 
@@ -867,3 +867,20 @@ By default, Supabase asks new users to click a verification link in their email 
 
 
 Once you have those two keys ready, let me know and I will give you a complete, single-file `index.html` where you just paste them in and immediately test Sign Up, Create Event, Hold (with live 2-minute countdown), Confirm, and Cancel.ss
+
+
+# Prompt 8 i have pasted all the code you have given but I ma getting error
+<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/de9bc21b-58e9-4ccf-b59c-d114753dc33d" />  
+# Answer You accidentally pasted the **JavaScript** example from Section 3 at the bottom of the SQL Editor—that's why it threw a syntax error at line 227 (`// Browse events`). The SQL Editor only understands PostgreSQL code.
+
+**How to fix it:**
+
+1. In the Supabase SQL Editor, delete everything from **line 227 (`// Browse events`) down to the very end**.
+
+
+2. Your last line in the editor should be `$$;` (the end of the `cancel_booking` function).
+3. Click **Run** (or press `Ctrl + Enter`).
+
+
+
+You should see **"Success. No rows returned"** in the Results panel. Once that succeeds, turn off **Confirm email** under **Authentication → Providers → Email**, grab your **Project URL** and **`anon` key** from **Project Settings → API**, and let me know so I can give you the `index.html` frontend.
