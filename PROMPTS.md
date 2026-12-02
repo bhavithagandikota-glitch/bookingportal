@@ -1,3 +1,4 @@
+<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/183713f3-01e6-43db-a6d8-92cacc056451" />
 <img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/9576c6d1-4d1f-4481-8ef7-6cd99c061abb" /># Prompt 1:  I have this challenge to create booking portal using some conditions attached in screenshots. I know some components like website will be using html and this need to store the data.
 # Answer 1: 
 This challenge is really a **backend and database engineering test** disguised as a booking website. While you do need an HTML frontend so users can interact with it, the reviewers will mainly test what happens under the hood when many people try to grab the last few seats at the exact same millisecond.
@@ -1533,3 +1534,6 @@ sb.from("bookings").select("id, status").eq("status", "HELD").limit(1).then(r =>
 
 * Both lines print **`Forbidden: hold/booking not found or does not belong to you`**.
 * Back in Account 1's window, the hold is still untouched and active.
+<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/29d60aa0-fbf2-4e6d-bb12-c99578014c98" />
+<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/e6d07b8e-8eee-431b-b894-20f2c83a0661" />
+
