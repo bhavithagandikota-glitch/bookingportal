@@ -1856,3 +1856,42 @@ ${ev.created_by === currentUser.id
 * **Zero interference:** There are no Confirm or Cancel buttons inside the ledger, and the SQL function is purely read-only, so **G4 (Owners only)** remains 100% intact.
 * **Proves G5 visually:** The summary header shows `Capacity`, `Active Holds`, `Confirmed`, and `Available` right above the full history table.
 * 
+
+
+# prompt 19 i have encountered this bug
+even after the hold is expired the options of confirm booking and cancel is live
+# Answer  
+This happens because of **lazy expiry**: the database doesn't overwrite the raw `status` column from `HELD` to `EXPIRED` until someone tries to book or confirm, and `loadMyBookings()` was only checking `b.status === "HELD"` without checking if `expires_at` had already passed.
+
+*(Note: Your backend is still safe—clicking **Confirm Booking** on that expired hold will be rejected by the database. This is purely a UI bug, and another great catch for your `PROMPTS.md`.)*
+
+### How to Fix It
+
+Replace the `container.innerHTML = data.map(...)` block inside **`loadMyBookings()`** in `index.html` with this version, which checks the expiry timestamp before rendering the badge and buttons:
+
+```javascript
+      container.innerHTML = data.map(b => {
+        const isExpired = b.status === "HELD" && new Date(b.expires_at).getTime() <= Date.now();
+        const effectiveStatus = isExpired ? "EXPIRED" : b.status;
+        const isHeld = effectiveStatus === "HELD";
+        const isConfirmed = effectiveStatus === "CONFIRMED";
+        const evName = eventsMap[b.event_id] || "Event";
+
+        return `
+          <div class="item">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+              <strong>${escapeHtml(evName)} (${b.seats} seat${b.seats > 1 ? "s" : ""})</strong>
+              <span class="badge badge-${effectiveStatus}">${effectiveStatus}</span>
+            </div>
+            ${isHeld ? `<div class="muted" style="margin-bottom:8px;">Expires in: <span class="timer" data-expires="${b.expires_at}">--:--</span></div>` : ""}
+            <div class="row">
+              ${isHeld ? `<button class="btn-success" onclick="confirmHold('${b.id}')">Confirm Booking</button>` : ""}
+              ${(isHeld || isConfirmed) ? `<button class="btn-danger" onclick="cancelBooking('${b.id}')">Cancel</button>` : ""}
+            </div>
+          </div>
+        `;
+      }).join("");
+
+```
+
+Now, the exact second the countdown hits `00:00`, the badge will flip to **`EXPIRED`** and both the **Confirm Booking** and **Cancel** buttons will disappear automatically.
