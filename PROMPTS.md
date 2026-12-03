@@ -1858,7 +1858,8 @@ ${ev.created_by === currentUser.id
 * 
 
 
-# prompt 19 i have encountered this bug
+# prompt 19 i have encountered this bug <img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/63decfaa-9d7d-48e1-8ca3-769cd58b5915" />
+
 even after the hold is expired the options of confirm booking and cancel is live
 # Answer  
 This happens because of **lazy expiry**: the database doesn't overwrite the raw `status` column from `HELD` to `EXPIRED` until someone tries to book or confirm, and `loadMyBookings()` was only checking `b.status === "HELD"` without checking if `expires_at` had already passed.
