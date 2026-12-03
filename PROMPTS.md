@@ -1553,3 +1553,69 @@ sb.from("bookings").select("id, status").eq("status", "HELD").limit(1).then(r =>
 
 You have now verified **G1 (concurrency/row lock)**, **G2 (expiry)**, **G3 (idempotency)**, **G4 (owners only)**, and **G5 (exact reconciliation)**. The only remaining items before submitting are keeping your GitHub repository **private until the deadline** and adding your **`PROMPTS.md`** file.
 
+# Prompt16 before that i have noticed something
+In one instance after i have left it idle for sometme like half hour. I went some where and kept screen turned on. the hold button didnt respond an after few clicks it showed to to login again as some warning sign but it didnt logged out 
+after clicking logout also it stayed on that page only and after clicking refresh it showed the login page
+
+after new user login it is showing me to autheticate and cofirmation message is in my mail
+after clicking that only  i am able to login. i dont remember add these feature
+
+also after we have implemented this live refresh feature for sometime i am not able to enter a number it is being refresshes if ienter any number and goes back to 1. after clicking h0ld for 1 seat then it started to work nornamally
+i think these are the bugs notices and worth mentioning may be.
+
+# Answer
+All three of those are real, classic web-app edge cases—and catching them is **great** both for making your submission rock-solid and for documenting in your **`PROMPTS.md`**.
+
+Here is why each one happened and the quick fix for each:
+
+---
+
+### 1. Idle Session & "Log Out" Getting Stuck
+
+* **Why it happened:** When a tab sits idle for a long time, the Supabase login token expires (you can actually see a `400 Bad Request` on `grant_type=refresh_token` in your earlier console screenshot). When `sb.auth.signOut()` is called on an already-expired session, Supabase can return an error and skip firing the `onAuthStateChange` event—leaving your UI stuck on the logged-in screen until you manually refresh.
+
+
+* **Quick Fix:** Update `signOut()` in `index.html` to always reset the UI even if the token is already expired:
+```javascript
+async function signOut() {
+  await sb.auth.signOut().catch(() => {});
+  handleSession(null);
+  showToast("Logged out");
+}
+
+```
+
+
+And in `placeHold()`, `confirmHold()`, and `cancelBooking()`, if `error.message` includes `"Authentication required"` or `"JWT"`, call `handleSession(null)` so the user is cleanly sent back to the login screen.
+
+---
+
+### 2. Email Confirmation Link on New Sign-Ups
+
+* **Why it happened:** You didn't add this—**Supabase turns "Confirm email" ON by default** for every new project.
+* **Quick Fix (Important for grading!):** Automated grading scripts usually sign up with fake emails (like `user1@test.com`) and expect to be logged in immediately without clicking an email link.
+1. Open your Supabase Dashboard → **Authentication** → **Providers** → **Email**.
+2. Toggle **Confirm email** to **OFF**.
+3. Scroll down and click **Save**.
+
+
+
+---
+
+### 3. Seat Input Resetting Back to `1` During Live Refresh
+
+* **Why it happened:** `loadEvents()` wipes and rebuilds the entire `#events-list` HTML (`container.innerHTML = ...`) every 3 seconds or whenever a Realtime signal arrives. If a refresh fires while you are editing the number—or right after you clear the box to type a new number—it redraws the `<input>` with the default `value="1"`.
+* **Quick Fix:** Add a 1-line guard at the very top of `loadEvents()` so it never overwrites the list while your cursor is inside a seat input box:
+```javascript
+async function loadEvents() {
+  if (document.activeElement?.id?.startsWith("seats-")) return;
+  // ... rest of loadEvents()
+
+```
+
+
+Now, as long as you're typing a seat count, the live refresh pauses until you click **Hold** or click outside the box.
+
+---
+
+Once you apply those three fixes and toggle **Confirm email** off in Supabase, your app will handle idle timeouts, instant sign-ups, and live typing cleanly. Ready to put together your **`PROMPTS.md`** file with all of these catches included?
