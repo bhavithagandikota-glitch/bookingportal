@@ -1619,3 +1619,240 @@ Now, as long as you're typing a seat count, the live refresh pauses until you cl
 ---
 
 Once you apply those three fixes and toggle **Confirm email** off in Supabase, your app will handle idle timeouts, instant sign-ups, and live typing cleanly. Ready to put together your **`PROMPTS.md`** file with all of these catches included?
+
+
+# prompt 17 now can we be able to add features like seperate for users and creators seperate and 
+can we see  which user has put hold and which users have booked and who has cancelled 
+i mean i am adding to show them i have better uderstand what they have asked and may be these features are necessary for a booing platform
+please give me honest answer if i am going overboard
+# Answer
+Honestly, **splitting Admin and User into separate roles is going overboard—and it could actually hurt your submission.**
+
+Here is why: when evaluators test your live link, they will sign up with a brand-new test account and immediately try to run through all 7 requirements—starting with **Create an event**. If creating an event is locked behind a separate "Admin" account that they don't have credentials for, they'll hit a wall. Even worse, this challenge is 90% about **backend guarantees (G1–G5)**—they explicitly say *"this is the challenge"*—not about building a full role-management system.
+
+That said, your second idea—**seeing who held, booked, or cancelled an event and at what time**—is actually a **great** touch if you do it the right way.
+
+### The Smart Middle Ground: "Organiser Ledger" (Read-Only)
+
+Instead of creating separate Admin and User logins, keep your current setup where **any signed-in user can create an event**, and automatically treat the person who created that event as its **Organiser**.
+
+* On any event **you created**, show a small **"View Ledger"** button.
+* Clicking it opens a clean, read-only audit log for that event showing every hold, confirmation, cancellation, and expiry—with seat counts and exact timestamps.
+* **Keep it strictly read-only:** Do *not* let the organiser confirm or cancel someone else's booking, so there is zero risk of accidentally violating **G4 (Owners only)**.
+
+
+
+This gives you the best of both worlds: zero friction for the evaluators, zero risk to your passing guarantees, and a visual way to prove **G5 (The books reconcile)** right in the UI.
+
+Would you like to add that lightweight read-only **View Ledger** button for event creators, or would you rather keep the app clean as-is and move on to writing your **`PROMPTS.md`**?
+
+
+# prompt 18 ok we will create a ledger button
+only that event creator can see that and even the event creator will not be able to interfere with this
+
+# Answer
+Here is the exact setup for a **read-only Organiser Ledger**—enforced at the database level so only the event creator can view it, and with zero ability to modify or interfere with anyone else's bookings.
+
+---
+
+### Step 1: Run This SQL in Supabase (SQL Editor → New Query → Run)
+
+This updates `get_events_with_availability` to include `created_by` and adds a new strictly read-only `get_event_ledger` function.
+
+```sql
+-- 1. Update browse function so the UI knows who created each event
+DROP FUNCTION IF EXISTS public.get_events_with_availability();
+
+CREATE OR REPLACE FUNCTION public.get_events_with_availability()
+RETURNS TABLE (
+  id UUID,
+  name TEXT,
+  capacity INTEGER,
+  created_by UUID,
+  active_holds BIGINT,
+  confirmed_bookings BIGINT,
+  available_seats BIGINT,
+  created_at TIMESTAMPTZ
+)
+LANGUAGE sql
+SECURITY DEFINER
+AS $$
+  SELECT
+    e.id,
+    e.name,
+    e.capacity,
+    e.created_by,
+    COALESCE(SUM(b.seats) FILTER (WHERE b.status = 'HELD' AND b.expires_at > now()), 0) AS active_holds,
+    COALESCE(SUM(b.seats) FILTER (WHERE b.status = 'CONFIRMED'), 0) AS confirmed_bookings,
+    e.capacity
+      - COALESCE(SUM(b.seats) FILTER (WHERE b.status = 'HELD' AND b.expires_at > now()), 0)
+      - COALESCE(SUM(b.seats) FILTER (WHERE b.status = 'CONFIRMED'), 0) AS available_seats,
+    e.created_at
+  FROM public.events e
+  LEFT JOIN public.bookings b ON b.event_id = e.id
+  GROUP BY e.id
+  ORDER BY e.created_at DESC;
+$$;
+
+-- 2. Read-only Organiser Ledger (strictly restricted to the event creator)
+CREATE OR REPLACE FUNCTION public.get_event_ledger(p_event_id UUID)
+RETURNS TABLE (
+  booking_id UUID,
+  user_email TEXT,
+  seats INTEGER,
+  effective_status TEXT,
+  created_at TIMESTAMPTZ,
+  confirmed_at TIMESTAMPTZ,
+  expires_at TIMESTAMPTZ
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+DECLARE
+  v_creator UUID;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  SELECT created_by INTO v_creator FROM public.events WHERE id = p_event_id;
+
+  -- Server-side check: only the event creator can view this ledger
+  IF NOT FOUND OR v_creator <> auth.uid() THEN
+    RAISE EXCEPTION 'Forbidden: only the event creator can view this ledger';
+  END IF;
+
+  RETURN QUERY
+  SELECT
+    b.id AS booking_id,
+    u.email::TEXT AS user_email,
+    b.seats,
+    CASE
+      WHEN b.status = 'HELD' AND b.expires_at <= now() THEN 'EXPIRED'
+      ELSE b.status
+    END AS effective_status,
+    b.created_at,
+    b.confirmed_at,
+    b.expires_at
+  FROM public.bookings b
+  JOIN auth.users u ON u.id = b.user_id
+  WHERE b.event_id = p_event_id
+  ORDER BY b.created_at DESC;
+END;
+$$;
+
+```
+
+---
+
+### Step 2: Add the Ledger Modal to `index.html`
+
+#### 1. Add Modal CSS (inside `<style>`)
+
+```css
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.72);
+      display: flex; align-items: center; justify-content: center; z-index: 200; padding: 16px;
+    }
+    .modal-box {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      width: 100%; max-width: 760px; max-height: 85vh; overflow-y: auto; padding: 20px;
+    }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+
+```
+
+#### 2. Add Modal HTML (right above `<div id="toast"></div>`)
+
+```html
+  <!-- READ-ONLY ORGANISER LEDGER MODAL -->
+  <div id="ledger-modal" class="modal-backdrop hidden" onclick="if(event.target === this) closeLedger()">
+    <div class="modal-box">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <div>
+          <h3 id="ledger-title" style="margin:0;">Organiser Ledger</h3>
+          <div id="ledger-summary" class="muted" style="margin-top:4px;"></div>
+        </div>
+        <button class="btn-outline" onclick="closeLedger()">Close</button>
+      </div>
+      <div id="ledger-content" class="muted">Loading...</div>
+    </div>
+  </div>
+
+```
+
+#### 3. Show the "View Ledger" Button Only to the Event Creator
+
+Inside `loadEvents()`, inside the `container.innerHTML = data.map(ev => ...)` block, add this button right next to the **Hold Seats** button:
+
+```html
+${ev.created_by === currentUser.id
+  ? `<button class="btn-outline" onclick="openLedger('${ev.id}', '${escapeHtml(ev.name)}', ${ev.capacity}, ${ev.active_holds}, ${ev.confirmed_bookings}, ${ev.available_seats})">View Ledger</button>`
+  : ""}
+
+```
+
+#### 4. Add the Ledger Functions (inside `<script>`)
+
+```javascript
+    async function openLedger(eventId, eventName, capacity, activeHolds, confirmed, available) {
+      document.getElementById("ledger-title").textContent = `Organiser Ledger — ${eventName}`;
+      document.getElementById("ledger-summary").textContent =
+        `Capacity: ${capacity}  |  Active Holds: ${activeHolds}  |  Confirmed: ${confirmed}  |  Available: ${available} (Read-only)`;
+      document.getElementById("ledger-content").innerHTML = "Loading...";
+      document.getElementById("ledger-modal").classList.remove("hidden");
+
+      const { data, error } = await sb.rpc("get_event_ledger", { p_event_id: eventId });
+      if (error) {
+        document.getElementById("ledger-content").innerHTML = `<p style="color:#ef4444;">${escapeHtml(error.message)}</p>`;
+        return;
+      }
+
+      if (!data.length) {
+        document.getElementById("ledger-content").innerHTML = `<p class="muted">No holds or bookings recorded for this event yet.</p>`;
+        return;
+      }
+
+      const fmt = (ts) => ts ? new Date(ts).toLocaleString() : "—";
+      document.getElementById("ledger-content").innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>User</th>
+              <th>Seats</th>
+              <th>Status</th>
+              <th>Held At</th>
+              <th>Confirmed At</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${data.map(row => `
+              <tr>
+                <td>${escapeHtml(row.user_email)}</td>
+                <td>${row.seats}</td>
+                <td><span class="badge badge-${row.effective_status}">${row.effective_status}</span></td>
+                <td>${fmt(row.created_at)}</td>
+                <td>${fmt(row.confirmed_at)}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      `;
+    }
+
+    function closeLedger() {
+      document.getElementById("ledger-modal").classList.add("hidden");
+    }
+
+```
+
+---
+
+### Why This Is Safe for the Challenge
+
+* **Only the creator sees it:** Both the UI (`ev.created_by === currentUser.id`) and the database (`v_creator <> auth.uid()`) block anyone else from reading the ledger.
+* **Zero interference:** There are no Confirm or Cancel buttons inside the ledger, and the SQL function is purely read-only, so **G4 (Owners only)** remains 100% intact.
+* **Proves G5 visually:** The summary header shows `Capacity`, `Active Holds`, `Confirmed`, and `Available` right above the full history table.
+* 
