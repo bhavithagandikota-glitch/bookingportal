@@ -41,12 +41,15 @@ CREATE POLICY "Users can view own bookings"
   ON public.bookings FOR SELECT TO authenticated USING (auth.uid() = user_id);
 
 -- Browse Events with Live Availability (G2 & G5)
+-- 1. Update browse function so the UI knows who created each event
+DROP FUNCTION IF EXISTS public.get_events_with_availability();
 
 CREATE OR REPLACE FUNCTION public.get_events_with_availability()
 RETURNS TABLE (
   id UUID,
   name TEXT,
   capacity INTEGER,
+  created_by UUID,
   active_holds BIGINT,
   confirmed_bookings BIGINT,
   available_seats BIGINT,
@@ -59,16 +62,64 @@ AS $$
     e.id,
     e.name,
     e.capacity,
+    e.created_by,
     COALESCE(SUM(b.seats) FILTER (WHERE b.status = 'HELD' AND b.expires_at > now()), 0) AS active_holds,
     COALESCE(SUM(b.seats) FILTER (WHERE b.status = 'CONFIRMED'), 0) AS confirmed_bookings,
     e.capacity
-      - COALESCE(SUM(b.seats) FILTER (WHERE b.status = 'HELD' AND b.expires_at > now()), 0)
-      - COALESCE(SUM(b.seats) FILTER (WHERE b.status = 'CONFIRMED'), 0) AS available_seats,
+- COALESCE(SUM(b.seats) FILTER (WHERE b.status = 'HELD' AND b.expires_at > now()), 0)
+- COALESCE(SUM(b.seats) FILTER (WHERE b.status = 'CONFIRMED'), 0) AS available_seats,
     e.created_at
   FROM public.events e
   LEFT JOIN public.bookings b ON b.event_id = e.id
   GROUP BY e.id
   ORDER BY e.created_at DESC;
+$$;
+
+-- 2. Read-only Organiser Ledger (strictly restricted to the event creator)
+CREATE OR REPLACE FUNCTION public.get_event_ledger(p_event_id UUID)
+RETURNS TABLE (
+  booking_id UUID,
+  user_email TEXT,
+  seats INTEGER,
+  effective_status TEXT,
+  created_at TIMESTAMPTZ,
+  confirmed_at TIMESTAMPTZ,
+  expires_at TIMESTAMPTZ
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+DECLARE
+  v_creator UUID;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  SELECT created_by INTO v_creator FROM public.events WHERE id = p_event_id;
+
+  -- Server-side check: only the event creator can view this ledger
+  IF NOT FOUND OR v_creator <> auth.uid() THEN
+    RAISE EXCEPTION 'Forbidden: only the event creator can view this ledger';
+  END IF;
+
+  RETURN QUERY
+  SELECT
+    b.id AS booking_id,
+    u.email::TEXT AS user_email,
+    b.seats,
+    CASE
+      WHEN b.status = 'HELD' AND b.expires_at <= now() THEN 'EXPIRED'
+      ELSE b.status
+    END AS effective_status,
+    b.created_at,
+    b.confirmed_at,
+    b.expires_at
+  FROM public.bookings b
+  JOIN auth.users u ON u.id = b.user_id
+  WHERE b.event_id = p_event_id
+  ORDER BY b.created_at DESC;
+END;
 $$;
 
 --Place a Hold (G1: Row Lock, G2: Lazy Expiry, G5: Exact Math)
@@ -191,7 +242,6 @@ BEGIN
 END;
 $$;
 
-
 --Cancel a Hold or Booking (G4: Owner Check, G5: Safe State Transition)
 CREATE OR REPLACE FUNCTION public.cancel_booking(p_booking_id UUID)
 RETURNS public.bookings
@@ -229,3 +279,4 @@ BEGIN
   RETURN v_booking;
 END;
 $$;
+
