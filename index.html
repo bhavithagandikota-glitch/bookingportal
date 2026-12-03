@@ -162,6 +162,8 @@
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
     let currentUser = null;
     let eventsMap = {};
+    let eventsById = {};
+    let activeLedgerEventId = null;
     // Store one idempotency key per hold in memory so retries reuse the exact same key (G3)
     const idempotencyKeys = {};
 
@@ -189,6 +191,7 @@
       document.getElementById("user-info").textContent = currentUser
         ? `Signed in as ${currentUser.email}`
         : "Not signed in";
+      if (!currentUser) closeLedger();
       if (currentUser) loadAll();
     }
 
@@ -209,15 +212,18 @@
     }
 
     async function signOut() {
-  await sb.auth.signOut().catch(() => {});
-  handleSession(null);
-  showToast("Logged out");
-}
+      await sb.auth.signOut().catch(() => {});
+      handleSession(null);
+      showToast("Logged out");
+    }
 
     // --- DATA LOADING ---
     async function loadAll() {
       await loadEvents();
       await loadMyBookings();
+      if (activeLedgerEventId) {
+        await refreshLedger();
+      }
     }
 
     async function loadEvents() {
@@ -226,6 +232,7 @@
       if (error) return showToast(error.message, true);
 
       eventsMap = {};
+      eventsById = {};
       const container = document.getElementById("events-list");
       if (!data.length) {
         container.innerHTML = `<p class="muted">No events yet. Create one above!</p>`;
@@ -240,6 +247,7 @@
 
       container.innerHTML = data.map(ev => {
         eventsMap[ev.id] = ev.name;
+        eventsById[ev.id] = ev;
         return `
           <div class="item">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
@@ -256,7 +264,7 @@
               </button>
               <!-- NEW: View Ledger button (only visible to the event creator) -->
               ${ev.created_by === currentUser.id
-                ? `<button class="btn-outline" onclick="openLedger('${ev.id}', '${escapeHtml(ev.name)}', ${ev.capacity}, ${ev.active_holds}, ${ev.confirmed_bookings}, ${ev.available_seats})">View Ledger</button>`
+                ? `<button class="btn-outline" onclick="openLedger('${ev.id}')">View Ledger</button>`
                 : ""}
             </div>
           </div>
@@ -361,14 +369,24 @@
       showToast("Cancelled — seats returned to inventory.");
       loadAll();
     }
-    async function openLedger(eventId, eventName, capacity, activeHolds, confirmed, available) {
-      document.getElementById("ledger-title").textContent = `Organiser Ledger — ${eventName}`;
-      document.getElementById("ledger-summary").textContent =
-        `Capacity: ${capacity}  |  Active Holds: ${activeHolds}  |  Confirmed: ${confirmed}  |  Available: ${available} (Read-only)`;
+
+    async function openLedger(eventId) {
+      activeLedgerEventId = eventId;
       document.getElementById("ledger-content").innerHTML = "Loading...";
       document.getElementById("ledger-modal").classList.remove("hidden");
+      await refreshLedger();
+    }
 
-      const { data, error } = await sb.rpc("get_event_ledger", { p_event_id: eventId });
+    async function refreshLedger() {
+      if (!activeLedgerEventId) return;
+      const ev = eventsById[activeLedgerEventId];
+      if (ev) {
+        document.getElementById("ledger-title").textContent = `Organiser Ledger — ${ev.name}`;
+        document.getElementById("ledger-summary").textContent =
+          `Capacity: ${ev.capacity}  |  Active Holds: ${ev.active_holds}  |  Confirmed: ${ev.confirmed_bookings}  |  Available: ${ev.available_seats} (Read-only)`;
+      }
+
+      const { data, error } = await sb.rpc("get_event_ledger", { p_event_id: activeLedgerEventId });
       if (error) {
         document.getElementById("ledger-content").innerHTML = `<p style="color:#ef4444;">${escapeHtml(error.message)}</p>`;
         return;
@@ -407,6 +425,7 @@
     }
 
     function closeLedger() {
+      activeLedgerEventId = null;
       document.getElementById("ledger-modal").classList.add("hidden");
     }
 
